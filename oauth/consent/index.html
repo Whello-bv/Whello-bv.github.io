@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Whello datalaag: toegang geven</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f5f5f4; color: #1c1917; margin: 0; }
+  main { max-width: 420px; margin: 10vh auto; background: #fff; border-radius: 12px; padding: 32px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { line-height: 1.5; color: #44403c; }
+  label { display: block; font-size: 14px; margin: 16px 0 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #d6d3d1; border-radius: 8px; font-size: 15px; }
+  button { margin-top: 20px; padding: 10px 16px; border: 0; border-radius: 8px; font-size: 15px; cursor: pointer; }
+  .primair { background: #1c1917; color: #fff; }
+  .secundair { background: #e7e5e4; color: #1c1917; margin-left: 8px; }
+  .fout { color: #b91c1c; font-size: 14px; }
+  .verborgen { display: none; }
+  ul { padding-left: 20px; color: #44403c; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Whello datalaag</h1>
+  <div id="laden"><p>Even laden...</p></div>
+
+  <form id="inloggen" class="verborgen">
+    <p>Log in om de connector toegang te geven.</p>
+    <label for="email">E-mailadres</label>
+    <input id="email" type="email" autocomplete="username" required>
+    <label for="wachtwoord">Wachtwoord</label>
+    <input id="wachtwoord" type="password" autocomplete="current-password" required>
+    <button class="primair" type="submit">Inloggen</button>
+  </form>
+
+  <div id="toestemming" class="verborgen">
+    <p><strong id="client"></strong> vraagt toegang tot de datalaag van Whello, namens <strong id="gebruiker"></strong>.</p>
+    <ul>
+      <li>De connector kan alleen lezen, niets wijzigen of verwijderen.</li>
+      <li>Je ziet alleen de gegevens waar jouw account toegang toe heeft.</li>
+    </ul>
+    <button class="primair" id="goedkeuren">Toestaan</button>
+    <button class="secundair" id="weigeren">Weigeren</button>
+  </div>
+
+  <p id="melding" class="fout"></p>
+</main>
+<script type="module">
+  import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.121.0'
+  // Publieke sleutel (publishable): bedoeld om in een webpagina te staan, geeft geen toegang tot data.
+  const supabase = createClient('https://pykrndoejrgnuqhrdnhc.supabase.co', 'sb_publishable_9sYTVEvhuZ1Pzoh1eJG8zg_KYnIiTn6')
+  const id = new URLSearchParams(location.search).get('authorization_id')
+  const $ = (s) => document.getElementById(s)
+  const toon = (s) => { for (const x of ['laden', 'inloggen', 'toestemming']) $(x).classList.toggle('verborgen', x !== s) }
+  const fout = (m) => { $('melding').textContent = m }
+
+  async function verder() {
+    if (!id) { toon(null); return fout('Deze pagina opent vanuit de connector in Claude. Er ontbreekt een autorisatieverzoek.') }
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session) return toon('inloggen')
+    const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(id)
+    if (error) { toon(null); return fout('Dit verzoek is verlopen of ongeldig. Probeer opnieuw te verbinden vanuit Claude.') }
+    if (data.redirect_url) { location.assign(data.redirect_url); return }
+    $('client').textContent = data.client?.name || 'Een toepassing'
+    $('gebruiker').textContent = session.user.email
+    toon('toestemming')
+  }
+
+  $('inloggen').addEventListener('submit', async (e) => {
+    e.preventDefault(); fout('')
+    const { error } = await supabase.auth.signInWithPassword({ email: $('email').value, password: $('wachtwoord').value })
+    if (error) return fout('Inloggen lukt niet. Controleer je e-mailadres en wachtwoord.')
+    verder()
+  })
+  $('goedkeuren').addEventListener('click', async () => {
+    const { error } = await supabase.auth.oauth.approveAuthorization(id)
+    if (error) fout('Toestaan lukt niet: ' + error.message)
+  })
+  $('weigeren').addEventListener('click', async () => {
+    const { error } = await supabase.auth.oauth.denyAuthorization(id)
+    if (error) fout('Weigeren lukt niet: ' + error.message)
+  })
+  verder()
+</script>
+</body>
+</html>
